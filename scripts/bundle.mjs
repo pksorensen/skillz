@@ -7,7 +7,7 @@
 // entries, no dependencies, stock Node.
 //
 //   node scripts/bundle.mjs               # every skill under skills/
-//   node scripts/bundle.mjs claude-skill-review [more…]
+//   node scripts/bundle.mjs skill-review [more…]
 //   node scripts/bundle.mjs --out build   # somewhere other than dist/
 
 import fs from 'node:fs';

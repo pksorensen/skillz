@@ -30,7 +30,7 @@ jobs:
         run: |
           for d in skills/*/; do
             echo "── $d"
-            node skills/claude-skill-review/scripts/skill-audit.mjs "$d" --flags
+            node skills/skill-review/scripts/skill-audit.mjs "$d" --flags
           done
 
   bundles:

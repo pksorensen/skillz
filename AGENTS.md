@@ -8,7 +8,9 @@ repository a skill was originally written in.
 
 1. `skills/<name>/SKILL.md`, with `name:` matching the directory exactly and a `description`
    under 1024 chars carrying both WHAT and WHEN. Depth goes in `references/`, executables in
-   `scripts/`.
+   `scripts/`. The name may not contain `claude` or `anthropic` — reserved words that make
+   claude.ai and `/v1/skills` reject the bundle on the name alone, while it installs fine
+   everywhere else. `scripts/validate.mjs` fails the build on it.
 2. Add `"./skills/<name>"` to the `skills` array in `.claude-plugin/marketplace.json`. It is
    the plugin's declared contents; missing from it, the skill is still discovered by the
    cross-agent installer but not grouped as part of the plugin.
@@ -39,10 +41,10 @@ Do **not** add a `plugin.json`. With entry-level `skills[]` and `strict: false`,
 
 ## Self-check
 
-`claude-skill-review` audits skills, including its own:
+`skill-review` audits skills, including its own:
 
 ```bash
-node skills/claude-skill-review/scripts/skill-audit.mjs skills/<name> --flags
+node skills/skill-review/scripts/skill-audit.mjs skills/<name> --flags
 ```
 
 Empty output means no flags. CI runs `scripts/validate.mjs` as the gate and prints the audit for

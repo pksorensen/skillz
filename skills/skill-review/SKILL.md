@@ -1,5 +1,5 @@
 ---
-name: claude-skill-review
+name: skill-review
 description: Reviews an existing Claude skill against the Claude 5 context-engineering rules — over-constraining, front-loaded SKILL.md, anchoring examples, repeated instructions, hand-rolled memory rituals, prose where a richer reference belongs — then writes a reviewable improvement plan and can execute it against the skill. Use when a skill feels bloated, gets ignored, triggers on the wrong prompts, or was written for an older model generation and has not been revisited since. Keywords - skill review, rightsize a skill, SKILL.md too long, progressive disclosure, overconstrained skill, description not triggering.
 ---
 

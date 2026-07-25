@@ -14,6 +14,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+// Reserved words: a skill whose name contains either is rejected by claude.ai and /v1/skills on
+// the name alone, while installing fine everywhere else — so nothing catches it until someone
+// tries the upload path. A published repo has no reason to ship a name that is blocked on arrival.
+const RESERVED = ['anthropic', 'claude'];
+
 const errors = [];
 const warnings = [];
 const fail = (m) => errors.push(m);
@@ -111,6 +117,11 @@ for (const dir of skillDirs) {
   }
   if (declared.size && !declared.has(dir)) {
     fail(`skills/${name} is not listed in any plugin's "skills" array in marketplace.json`);
+  }
+
+  const reserved = RESERVED.filter((w) => name.includes(w));
+  if (reserved.length) {
+    fail(`skills/${name}: the name contains the reserved word "${reserved.join('", "')}" — claude.ai and /v1/skills reject the bundle on the name alone`);
   }
 
   const text = fs.readFileSync(skillMd, 'utf8');

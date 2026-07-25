@@ -27,11 +27,11 @@ claude plugin install skillz@skillz
 
 # Or just copy one skill into a project
 git clone https://github.com/pksorensen/skillz /tmp/skillz
-cp -r /tmp/skillz/skills/claude-skill-review .claude/skills/
+cp -r /tmp/skillz/skills/skill-review .claude/skills/
 ```
 
-Installed as a plugin, skills are invoked namespaced — `/skillz:claude-skill-review`.
-Copied into `.claude/skills/`, they are invoked bare — `/claude-skill-review`.
+Installed as a plugin, skills are invoked namespaced — `/skillz:skill-review`.
+Copied into `.claude/skills/`, they are invoked bare — `/skill-review`.
 
 Adding the marketplace by URL to `marketplace.json` does **not** work: the plugin source is
 `./`, and a direct URL downloads only that one file. Use the `owner/repo` shorthand above,
@@ -39,7 +39,7 @@ or the full git URL.
 
 ## Skills
 
-### `claude-skill-review`
+### `skill-review`
 
 > Reviews an existing Claude skill against the Claude 5 context-engineering rules —
 > over-constraining, front-loaded SKILL.md, anchoring examples, repeated instructions,
@@ -75,8 +75,8 @@ Two things worth knowing before you run it:
 
 ```bash
 # Standalone, without installing anything
-node skills/claude-skill-review/scripts/skill-audit.mjs ~/.claude/skills/my-skill
-node skills/claude-skill-review/scripts/skill-audit.mjs --all
+node skills/skill-review/scripts/skill-audit.mjs ~/.claude/skills/my-skill
+node skills/skill-review/scripts/skill-audit.mjs --all
 ```
 
 **Prerequisites.** Node (tested on 20) for the audit script, and `git` for the drift and
@@ -84,13 +84,12 @@ content-conservation checks. Without Node the review still works, from reading r
 measuring; without git the execute path loses its rollback and its lossy-diff gate. The skill
 says so where it matters instead of failing.
 
-## A limitation, stated up front
+## On skill names
 
-The name contains `claude`, which is a reserved word for skills uploaded to claude.ai or the
-`/v1/skills` API — that bundle is rejected on the name alone. It installs fine everywhere the
-skill is read off a filesystem (Claude Code, and every agent `npx skills` targets), which is
-where a skill that greps a repo, runs a Node script, and writes plan files is useful anyway.
-Rename the directory *and* the frontmatter `name` if you need the upload path.
+Skill names here avoid `claude` and `anthropic`. Both are reserved words for skills uploaded to
+claude.ai or the `/v1/skills` API, and a bundle containing either is rejected on the name alone —
+so a name that reads perfectly in Claude Code can be the one thing blocking the upload path.
+`scripts/bundle.mjs` warns when it packs a name that would be refused.
 
 ## Layout
 
@@ -118,5 +117,5 @@ or non-portable are welcome.
 ## License
 
 MIT — see [LICENSE](LICENSE). The block quotes from Anthropic's blog post inside
-`skills/claude-skill-review/references/rules.md` are reproduced for commentary and remain
+`skills/skill-review/references/rules.md` are reproduced for commentary and remain
 © Anthropic.
