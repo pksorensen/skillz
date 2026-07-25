@@ -1,0 +1,166 @@
+#!/usr/bin/env node
+// Gate for a published skills repo: the manifest agrees with the tree, and nothing in the tree
+// assumes this checkout. Stock Node, no dependencies, no network — CI runs exactly what you can
+// run locally.
+//
+// This covers what `claude plugin validate .` does not: the conflicting-manifest trap, skills
+// present on disk but missing from the manifest, name/directory mismatch, and non-portable
+// paths. Run both.
+//
+//   node scripts/validate.mjs
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const errors = [];
+const warnings = [];
+const fail = (m) => errors.push(m);
+const warn = (m) => warnings.push(m);
+const rel = (p) => path.relative(REPO, p).split(path.sep).join('/');
+
+// ── manifest ────────────────────────────────────────────────────────────────
+const manifestPath = path.join(REPO, '.claude-plugin', 'marketplace.json');
+let manifest = null;
+if (!fs.existsSync(manifestPath)) fail('.claude-plugin/marketplace.json is missing');
+else {
+  try {
+    manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  } catch (e) {
+    fail(`.claude-plugin/marketplace.json does not parse: ${e.message}`);
+  }
+}
+
+const declared = new Set();
+
+if (manifest) {
+  if (!manifest.name) fail('marketplace.json: no "name"');
+  if (!manifest.owner?.name) fail('marketplace.json: no "owner.name"');
+  if (!Array.isArray(manifest.plugins) || !manifest.plugins.length) fail('marketplace.json: "plugins" is empty');
+  if (!manifest.metadata?.description) warn('marketplace.json: no "metadata.description" — some clients show the repo unlabelled');
+
+  for (const p of manifest.plugins ?? []) {
+    const id = p.name ?? '(unnamed)';
+    if (!p.name) fail('marketplace.json: a plugin entry has no "name"');
+    if (!p.source) fail(`marketplace.json: plugin "${id}" has no "source"`);
+    if (typeof p.source === 'string' && !p.source.startsWith('./')) {
+      fail(`marketplace.json: plugin "${id}" source "${p.source}" must start with "./" (and may not use "../")`);
+    }
+    if (!p.version) warn(`marketplace.json: plugin "${id}" has no "version" — Claude Code falls back to the git SHA and treats every commit as a new release`);
+
+    for (const s of p.skills ?? []) {
+      const dir = path.resolve(REPO, s);
+      declared.add(dir);
+      if (!fs.existsSync(path.join(dir, 'SKILL.md'))) fail(`marketplace.json: plugin "${id}" declares "${s}", which has no SKILL.md`);
+    }
+  }
+}
+
+// The trap: entry-level skills[] + strict:false + ANY plugin.json (even metadata-only) makes
+// Claude Code report "conflicting manifests" and skip the plugin. Validation passes it; only
+// `claude plugin list` after install reveals it.
+for (const p of [path.join(REPO, 'plugin.json'), path.join(REPO, '.claude-plugin', 'plugin.json')]) {
+  if (fs.existsSync(p)) fail(`${rel(p)} exists — with entry-level "skills" this produces "conflicting manifests" and the plugin will not load`);
+}
+
+// ── skills ──────────────────────────────────────────────────────────────────
+const skillsRoot = path.join(REPO, 'skills');
+if (!fs.existsSync(skillsRoot)) fail('skills/ is missing');
+
+const skillDirs = fs.existsSync(skillsRoot)
+  ? fs
+      .readdirSync(skillsRoot, { withFileTypes: true })
+      .filter((e) => e.isDirectory())
+      .map((e) => path.join(skillsRoot, e.name))
+      .sort()
+  : [];
+
+if (!skillDirs.length) fail('skills/ contains no skill directories');
+
+const walk = (dir, acc = []) => {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (e.name === 'node_modules' || e.name.startsWith('.git')) continue;
+    const p = path.join(dir, e.name);
+    const st = fs.statSync(p);
+    st.isDirectory() ? walk(p, acc) : acc.push(p);
+  }
+  return acc;
+};
+
+/** Enough YAML for skill frontmatter: top-level scalars, one per line. */
+function frontmatter(text) {
+  const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n/.exec(text);
+  if (!m) return null;
+  const out = {};
+  for (const line of m[1].split(/\r?\n/)) {
+    if (!line.trim() || line.startsWith('#') || /^\s/.test(line)) continue;
+    const k = /^([A-Za-z0-9_-]+):\s*(.*)$/.exec(line);
+    if (k) out[k[1]] = k[2].trim().replace(/^["'](.*)["']$/, '$1');
+  }
+  return out;
+}
+
+for (const dir of skillDirs) {
+  const name = path.basename(dir);
+  const skillMd = path.join(dir, 'SKILL.md');
+
+  if (!fs.existsSync(skillMd)) {
+    fail(`skills/${name}: no SKILL.md`);
+    continue;
+  }
+  if (declared.size && !declared.has(dir)) {
+    fail(`skills/${name} is not listed in any plugin's "skills" array in marketplace.json`);
+  }
+
+  const text = fs.readFileSync(skillMd, 'utf8');
+  const fm = frontmatter(text);
+
+  if (!fm) {
+    // Malformed YAML does not error at load time — the body loads with empty metadata and the
+    // skill simply never triggers on its own. This is the one failure worth failing CI over.
+    fail(`skills/${name}/SKILL.md: no parseable frontmatter block`);
+  } else {
+    if (!fm.name) fail(`skills/${name}/SKILL.md: no "name"`);
+    else if (fm.name !== name) fail(`skills/${name}/SKILL.md: name "${fm.name}" does not match its directory`);
+    if (!fm.description) fail(`skills/${name}/SKILL.md: no "description" — the skill has no routing surface`);
+    else if (fm.description.length > 1024) fail(`skills/${name}/SKILL.md: description is ${fm.description.length} chars, over the 1024 limit`);
+    else if (fm.description.length > 800) warn(`skills/${name}/SKILL.md: description is ${fm.description.length} chars — close to the 1024 limit`);
+    if (fm.version) fail(`skills/${name}/SKILL.md: top-level "version" is not in the Agent Skills standard — nest it under "metadata"`);
+  }
+
+  const lines = text.split(/\r?\n/).length;
+  if (lines > 500) fail(`skills/${name}/SKILL.md is ${lines} lines, over the 500-line ceiling`);
+
+  // Links resolve, and nothing hardcodes a path only this checkout has.
+  for (const f of walk(dir).filter((p) => p.endsWith('.md'))) {
+    const body = fs.readFileSync(f, 'utf8');
+    for (const [, href] of body.matchAll(/\[[^\]]*\]\(([^)\s#]+)(?:\s+"[^"]*")?\)/g)) {
+      if (/^(https?:|mailto:|#|\$\{)/.test(href)) continue;
+      if (!fs.existsSync(path.resolve(path.dirname(f), href))) fail(`${rel(f)}: broken link "${href}"`);
+    }
+    // Only inside fenced blocks — a skill is allowed to *document* the broken form in prose,
+    // and this repo's own review skill does exactly that.
+    for (const [, fence] of body.matchAll(/^```[^\n]*\n([\s\S]*?)^```/gm)) {
+      if (/\$\{CLAUDE_SKILL_DIR:-/.test(fence)) {
+        fail(`${rel(f)}: a fenced command uses "\${CLAUDE_SKILL_DIR:-…}" — not a shell variable, so the default never matches and expands literally`);
+      }
+      if (/\$CLAUDE_SKILL_DIR(?![A-Z_{])/.test(fence)) {
+        fail(`${rel(f)}: a fenced command uses "$CLAUDE_SKILL_DIR" — only the braced "\${CLAUDE_SKILL_DIR}" is substituted; the bare form expands to nothing`);
+      }
+    }
+    for (const [, m] of body.matchAll(/(?:^|[\s(`"'])((?:\/(?:home|Users|workspaces|root)|[A-Za-z]:\\)[^\s)`"']*)/g)) {
+      fail(`${rel(f)}: hardcoded absolute path "${m}"`);
+    }
+  }
+}
+
+// ── report ──────────────────────────────────────────────────────────────────
+for (const w of warnings) console.log(`⚠ ${w}`);
+for (const e of errors) console.log(`✗ ${e}`);
+
+if (errors.length) {
+  console.log(`\n${errors.length} error${errors.length === 1 ? '' : 's'}, ${warnings.length} warning${warnings.length === 1 ? '' : 's'}`);
+  process.exit(1);
+}
+console.log(`✓ ${skillDirs.length} skill${skillDirs.length === 1 ? '' : 's'}, manifest agrees with the tree${warnings.length ? `, ${warnings.length} warning(s)` : ''}`);

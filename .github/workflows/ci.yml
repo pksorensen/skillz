@@ -1,0 +1,49 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The skills claim to run on stock Node with no dependencies. Prove it on more than one.
+        node: ['20', '22']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+
+      - name: Manifest agrees with the tree, and nothing assumes a checkout
+        run: node scripts/validate.mjs
+
+      - name: Bundles pack
+        run: node scripts/bundle.mjs
+
+      - name: Audit every skill (informational — judgement, not a gate)
+        run: |
+          for d in skills/*/; do
+            echo "── $d"
+            node skills/claude-skill-review/scripts/skill-audit.mjs "$d" --flags
+          done
+
+  bundles:
+    needs: validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/bundle.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: skill-bundles
+          path: dist/*.zip
+          if-no-files-found: error
