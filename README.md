@@ -26,8 +26,8 @@ claude plugin marketplace add pksorensen/skillz
 claude plugin install skillz@skillz
 
 # Or just copy one skill into a project
-git clone https://github.com/pksorensen/skillz /tmp/skillz
-cp -r /tmp/skillz/skills/skill-review .claude/skills/
+git clone --depth 1 https://github.com/pksorensen/skillz /tmp/skillz
+mkdir -p .claude/skills && cp -r /tmp/skillz/skills/skill-review .claude/skills/
 ```
 
 Installed as a plugin, skills are invoked namespaced — `/skillz:skill-review`.

@@ -5,14 +5,14 @@
   },
   "metadata": {
     "description": "Public Agent Skills by pksorensen — installable in Claude Code as a plugin, or into any agent via npx skills.",
-    "version": "1.1.0"
+    "version": "1.1.1"
   },
   "plugins": [
     {
       "name": "skillz",
       "source": "./",
       "description": "Public Agent Skills by pksorensen. Currently: skill-review — reviews a skill against the Claude 5 context-engineering rules and writes a reviewable improvement plan.",
-      "version": "1.1.0",
+      "version": "1.1.1",
       "author": {
         "name": "pksorensen"
       },

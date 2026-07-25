@@ -116,8 +116,15 @@ function zip(entries) {
 
 const argv = process.argv.slice(2);
 const outIdx = argv.indexOf('--out');
-const outDir = path.resolve(REPO, outIdx === -1 ? 'dist' : argv[outIdx + 1]);
-const names = argv.filter((a, i) => !a.startsWith('--') && i !== outIdx + 1);
+if (outIdx !== -1 && !argv[outIdx + 1]) {
+  console.error('--out needs a directory');
+  process.exit(1);
+}
+// The index of --out's value, or -1 when the flag is absent. Guarding this matters: an
+// unguarded `outIdx + 1` is 0 without the flag, which silently discards the first skill name.
+const outValIdx = outIdx === -1 ? -1 : outIdx + 1;
+const outDir = path.resolve(REPO, outIdx === -1 ? 'dist' : argv[outValIdx]);
+const names = argv.filter((a, i) => !a.startsWith('--') && i !== outValIdx);
 
 const targets = names.length
   ? names.map((n) => path.basename(n))

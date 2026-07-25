@@ -63,6 +63,12 @@ if (manifest) {
   }
 }
 
+// Without a declared skills[] there is nothing to check the tree against, so the manifest-vs-tree
+// check below would pass by having no opinion. Fail instead of going quiet.
+if (manifest && !declared.size) {
+  fail('marketplace.json: no plugin entry declares a "skills" array — nothing to check the tree against, and the skills are not grouped into the plugin (AGENTS.md, step 2)');
+}
+
 // The trap: entry-level skills[] + strict:false + ANY plugin.json (even metadata-only) makes
 // Claude Code report "conflicting manifests" and skip the plugin. Validation passes it; only
 // `claude plugin list` after install reveals it.
@@ -94,15 +100,32 @@ const walk = (dir, acc = []) => {
   return acc;
 };
 
-/** Enough YAML for skill frontmatter: top-level scalars, one per line. */
+/** Enough YAML for skill frontmatter: top-level scalars plus folded/literal block scalars. */
 function frontmatter(text) {
   const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n/.exec(text);
   if (!m) return null;
   const out = {};
-  for (const line of m[1].split(/\r?\n/)) {
+  const lines = m[1].split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
     if (!line.trim() || line.startsWith('#') || /^\s/.test(line)) continue;
     const k = /^([A-Za-z0-9_-]+):\s*(.*)$/.exec(line);
-    if (k) out[k[1]] = k[2].trim().replace(/^["'](.*)["']$/, '$1');
+    if (!k) continue;
+    let value = k[2].trim();
+    // A block scalar (`>`, `>-`, `|-`, …) carries its value on the indented lines below. Reading
+    // it matters for the one field it is normally used on: without this the value parses as the
+    // two-character indicator and every length check below measures the indicator, not the text.
+    if (/^[>|][+-]?\d*[+-]?$/.test(value)) {
+      const folded = value[0] === '>';
+      const body = [];
+      while (i + 1 < lines.length && (/^\s/.test(lines[i + 1]) || !lines[i + 1].trim())) {
+        body.push(lines[++i].trim());
+      }
+      value = (folded ? body.join(' ') : body.join('\n')).trim();
+    } else {
+      value = value.replace(/^["'](.*)["']$/, '$1');
+    }
+    out[k[1]] = value;
   }
   return out;
 }
@@ -115,7 +138,7 @@ for (const dir of skillDirs) {
     fail(`skills/${name}: no SKILL.md`);
     continue;
   }
-  if (declared.size && !declared.has(dir)) {
+  if (manifest && !declared.has(dir)) {
     fail(`skills/${name} is not listed in any plugin's "skills" array in marketplace.json`);
   }
 
@@ -143,12 +166,16 @@ for (const dir of skillDirs) {
   const lines = text.split(/\r?\n/).length;
   if (lines > 500) fail(`skills/${name}/SKILL.md is ${lines} lines, over the 500-line ceiling`);
 
-  // Links resolve, and nothing hardcodes a path only this checkout has.
+  // Links resolve, including the ones carrying an anchor — the fragment is stripped, but the file
+  // on the left of it still has to exist. Deep links into a reference are exactly what rots when
+  // a reference is renamed, so excluding them from the capture would blind the check.
   for (const f of walk(dir).filter((p) => p.endsWith('.md'))) {
     const body = fs.readFileSync(f, 'utf8');
-    for (const [, href] of body.matchAll(/\[[^\]]*\]\(([^)\s#]+)(?:\s+"[^"]*")?\)/g)) {
-      if (/^(https?:|mailto:|#|\$\{)/.test(href)) continue;
-      if (!fs.existsSync(path.resolve(path.dirname(f), href))) fail(`${rel(f)}: broken link "${href}"`);
+    for (const [, raw] of body.matchAll(/\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g)) {
+      if (/^(https?:|mailto:|\$\{)/.test(raw)) continue;
+      const href = raw.replace(/[?#].*$/, '');
+      if (!href) continue; // a bare "#anchor" — same-file, nothing to resolve
+      if (!fs.existsSync(path.resolve(path.dirname(f), href))) fail(`${rel(f)}: broken link "${raw}"`);
     }
     // Only inside fenced blocks — a skill is allowed to *document* the broken form in prose,
     // and this repo's own review skill does exactly that.
@@ -160,9 +187,25 @@ for (const dir of skillDirs) {
         fail(`${rel(f)}: a fenced command uses "$CLAUDE_SKILL_DIR" — only the braced "\${CLAUDE_SKILL_DIR}" is substituted; the bare form expands to nothing`);
       }
     }
-    for (const [, m] of body.matchAll(/(?:^|[\s(`"'])((?:\/(?:home|Users|workspaces|root)|[A-Za-z]:\\)[^\s)`"']*)/g)) {
-      fail(`${rel(f)}: hardcoded absolute path "${m}"`);
-    }
+  }
+}
+
+// ── portability ─────────────────────────────────────────────────────────────
+// Every text file that ships or that CI runs, not just the markdown inside a skill: a
+// machine-specific path is likeliest to be pasted into a script while debugging, and scripts were
+// the one place the earlier version of this scan could not see.
+const TEXT = new Set(['.md', '.mjs', '.js', '.cjs', '.json', '.sh', '.py', '.txt', '.yml', '.yaml']);
+const portabilityFiles = [
+  ...skillDirs.flatMap((d) => walk(d)),
+  ...['README.md', 'AGENTS.md', 'LICENSE'].map((f) => path.join(REPO, f)),
+  ...(fs.existsSync(path.join(REPO, 'scripts')) ? walk(path.join(REPO, 'scripts')) : []),
+  ...(fs.existsSync(path.join(REPO, '.github')) ? walk(path.join(REPO, '.github')) : []),
+].filter((f) => fs.existsSync(f) && (TEXT.has(path.extname(f)) || path.basename(f) === 'LICENSE'));
+
+for (const f of new Set(portabilityFiles)) {
+  const body = fs.readFileSync(f, 'utf8');
+  for (const [, m] of body.matchAll(/(?:^|[\s(`"'])((?:\/(?:home|Users|workspaces|root)|[A-Za-z]:\\)[^\s)`"']*)/g)) {
+    fail(`${rel(f)}: hardcoded absolute path "${m}"`);
   }
 }
 
